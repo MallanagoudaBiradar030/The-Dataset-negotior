@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import type { Dataset, Recommendation, SearchResponse, Source } from "./types";
 
 const API = import.meta.env.VITE_API_URL ?? "http://localhost:8765";
-const SOURCES: Source[] = ["Hugging Face", "Kaggle", "UCI", "OpenML", "Data.gov", "Zenodo"];
+const SOURCES: Source[] = ["OpenML", "UCI"];
 const SCORE_WEIGHTS: Record<string, number> = {
   task_relevance: 30,
   semantic_similarity: 25,
@@ -193,7 +193,7 @@ function DatasetCard({ item, checked, compareDisabled, onCompare, onDownload }: 
         <div className="score"><strong>{Math.round(item.score)}</strong><span>/ 100</span></div>
       </div>
       <h3>{dataset.name}</h3>
-      <p className="description">{dataset.description || "No description provided by the dataset source."}</p>
+      <p className="description">{dataset.description}</p>
       <div className="tag-row">
         {(dataset.task_types.length ? dataset.task_types : [item.compatibility.status + " match"]).slice(0, 3).map((tag) => <span className="tag" key={tag}>{tag}</span>)}
         {dataset.data_type && <span className="tag muted">{dataset.data_type}</span>}
@@ -215,10 +215,10 @@ function DatasetCard({ item, checked, compareDisabled, onCompare, onDownload }: 
         })}
       </details>
       <div className="metadata">
-        <span>License <b>{dataset.license || "Not available"}</b></span>
-        <span>Rows <b>{dataset.rows?.toLocaleString() ?? "Not available"}</b></span>
+        <span>License <b>{dataset.license}</b></span>
+        <span>Rows <b>{dataset.rows.toLocaleString()}</b></span>
       </div>
-      {item.quality.limitations.length > 0 && <p className="limitations">Missing: {item.quality.limitations.slice(0, 3).join(", ")}</p>}
+      
       <div className="card-actions">
         <a className="secondary-button" href={dataset.url} target="_blank" rel="noreferrer">View dataset ↗</a>
         {dataset.download_url || dataset.source === "Kaggle"
@@ -256,12 +256,12 @@ function Comparison({ recommendations }: { recommendations: Recommendation[] }) 
   const datasets = recommendations.map(({ dataset }) => dataset);
   const columns: [string, (dataset: Dataset) => string][] = [
     ["Source", (dataset) => dataset.source],
-    ["Description", (dataset) => dataset.description || "Not available"],
-    ["Task", (dataset) => dataset.task_types.join(", ") || "Not available"],
-    ["Rows", (dataset) => dataset.rows?.toLocaleString() ?? "Not available"],
+    ["Description", (dataset) => dataset.description],
+    ["Task", (dataset) => dataset.task_types.join(", ")],
+    ["Rows", (dataset) => dataset.rows.toLocaleString()],
     ["Size", (dataset) => dataset.size_bytes ? `${(dataset.size_bytes / 1_000_000).toFixed(1)} MB` : "Not available"],
-    ["Features", (dataset) => dataset.features.join(", ") || "Not available"],
-    ["License", (dataset) => dataset.license || "Not available"],
+    ["Features", (dataset) => dataset.features.join(", ")],
+    ["License", (dataset) => dataset.license],
   ];
   return (
     <section className="comparison">
