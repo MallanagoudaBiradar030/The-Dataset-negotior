@@ -1,6 +1,6 @@
 # AI Dataset Negotiator
 
-Find and compare datasets using a natural-language description of a machine-learning task. Search results come from Hugging Face, Kaggle, and the UCI Machine Learning Repository; unavailable providers are reported instead of replaced with sample results.
+Find and compare datasets using a natural-language description of a machine-learning task. Search results come only from OpenML and the UCI Machine Learning Repository. Records missing required metadata are excluded before scoring; no placeholder values or sample results are fabricated.
 
 ## Project layout
 
@@ -8,7 +8,7 @@ Find and compare datasets using a natural-language description of a machine-lear
 backend/app/
   api/routes.py
   models/schemas.py
-  providers/{huggingface,kaggle,uci}.py
+  providers/{uci,openml}.py
   services/{compatibility,comparison,dataset_search,download,filtering,
             quality_analysis,recommendation,task_understanding}.py
   main.py
@@ -28,7 +28,7 @@ cp .env.example .env
 npm install
 ```
 
-Set `KAGGLE_USERNAME` and `KAGGLE_KEY` in `.env` to enable Kaggle search and downloads. Hugging Face and UCI search are public. `FRONTEND_ORIGIN` controls the permitted browser origin. `VITE_API_URL` sets the frontend API origin; the default in this project is `http://localhost:8765`.
+OpenML and UCI searches use public APIs and do not require credentials. `FRONTEND_ORIGIN` controls the permitted browser origin. `VITE_API_URL` sets the frontend API origin; the default in this project is `http://localhost:8765`.
 
 ## Run manually
 
@@ -44,7 +44,7 @@ Start the backend from the repository root with `uvicorn app.main:app --app-dir 
 - `GET /api/datasets/{dataset_id}/download` — stream a supported provider download
 - `POST /api/datasets/{dataset_id}/download` — download using metadata returned by search
 
-Recommendation scores use task relevance (30%), token similarity (25%), feature compatibility (20%), domain relevance (15%), and metadata completeness (10%). Unknown metadata is not treated as verified. Quality analysis describes metadata only; it does not inspect dataset contents. Download requests are streamed with a 100 MB cap; Kaggle requires credentials, and direct downloads are exposed only when a provider returns a supported URL.
+Recommendation scores use task relevance (30%), semantic similarity (25%), feature compatibility (20%), domain relevance (15%), and metadata completeness (10%). Incomplete records are removed before ranking. Quality analysis describes repository metadata only; it does not inspect dataset contents. Download requests are streamed with a 100 MB cap; Only records with description, license, features, target, target type, data type, row count, domain, and task metadata are eligible for scoring. OpenML and UCI datasets link to their source records.
 
 ## Checks
 

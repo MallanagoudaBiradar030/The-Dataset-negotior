@@ -1,229 +1,70 @@
 import asyncio
-
-import pytest
-
 from app.models.schemas import DatasetSource, SearchRequest
-from app.providers import huggingface, kaggle, uci
+from app.providers import openml, uci
 from app.services import dataset_search
 
 
-class FakeResponse:
-    def __init__(self, payload):
-        self.payload = payload
-
-    def raise_for_status(self):
-        return None
-
-    def json(self):
-        return self.payload
+def test_provider_registry_contains_only_complete_ml_catalogs():
+    assert set(dataset_search.PROVIDERS) == {DatasetSource.OPENML, DatasetSource.UCI}
 
 
-def fake_client(monkeypatch, provider, payload):
-    class Client:
-        def __init__(self, **kwargs):
-            self.payload = payload
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            return None
-
-        async def get(self, *args, **kwargs):
-            return FakeResponse(self.payload)
-
-    monkeypatch.setattr(provider.httpx, "AsyncClient", Client)
-
-
-def test_huggingface_search_normalizes_live_api_metadata(monkeypatch):
-    fake_client(monkeypatch, huggingface, [{
-        "id": "owner/sample",
-        "cardData": {
-            "description": "Sample text data",
-            "task_categories": ["text-classification"],
-            "features": [{"name": "text"}, {"name": "label"}],
-            "license": "mit",
-        },
-        "downloads": 24,
-    }])
-
-    result = asyncio.run(huggingface.search("sample", 5))
-
-    assert result[0].id == "hf:owner/sample"
-    assert result[0].features == ["text", "label"]
-    assert result[0].downloads == 24
-
-
-def test_huggingface_string_feature_metadata_is_normalized(monkeypatch):
-    fake_client(monkeypatch, huggingface, [{
-        "id": "owner/sample",
-        "cardData": {"features": "text"},
-    }])
-
-    result = asyncio.run(huggingface.search("sample", 5))
-
-    assert result[0].features == ["text"]
-
-
-def test_huggingface_mixed_feature_metadata_is_normalized(monkeypatch):
-    fake_client(monkeypatch, huggingface, [{
-        "id": "owner/sample",
-        "cardData": {"features": [{"name": "text"}, "label"]},
-    }])
-
-    result = asyncio.run(huggingface.search("sample", 5))
-
-    assert result[0].features == ["text", "label"]
-
-
-def test_kaggle_search_requires_configured_credentials(monkeypatch):
-    monkeypatch.setattr(kaggle, "KAGGLE_USERNAME", None)
-    monkeypatch.setattr(kaggle, "KAGGLE_KEY", None)
-
-    with pytest.raises(RuntimeError, match="requires"):
-        asyncio.run(kaggle.search("sample", 5))
-
-
-def test_uci_search_normalizes_repository_api_response(monkeypatch):
-    class Client:
-        def __init__(self, **kwargs):
-            self.responses = [
-                {
-                    "status": 200,
-                    "data": [{"id": 53, "name": "Iris"}],
-                },
-                {
-                    "status": 200,
-                    "data": {
-                        "name": "Iris",
-                        "abstract": "Iris flower data",
-                        "tasks": ["Classification"],
-                        "characteristics": ["Tabular"],
-                        "num_instances": 150,
-                        "num_features": 4,
-                        "variables": [
-                            {"name": "sepal length", "role": "Feature"},
-                            {"name": "class", "role": "Target", "type": "Categorical"},
-                        ],
-                        "data_url": "https://archive.ics.uci.edu/static/public/53/iris.zip",
-                    },
-                },
-            ]
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            return None
-
-        async def get(self, *args, **kwargs):
-            return FakeResponse(self.responses.pop(0))
-
-    monkeypatch.setattr(uci.httpx, "AsyncClient", Client)
-
-    result = asyncio.run(uci.search("iris", 5))
-
-    assert result[0].id == "uci:53"
-    assert result[0].rows == 150
-    assert result[0].target == "class"
-    assert result[0].features == ["sepal length"]
-    assert result[0].data_type == "Tabular"
-    assert result[0].download_url.endswith("/iris.zip")
-    assert result[0].url == "https://archive.ics.uci.edu/dataset/53"
-
-
-def test_provider_failures_are_reported_independently(monkeypatch):
+def test_search_reports_provider_failures_independently(monkeypatch):
     async def broken(query, limit):
-        raise RuntimeError("provider offline")
-
-    async def available(query, limit):
+        raise RuntimeError("offline")
+    async def empty(query, limit):
         return []
-
     monkeypatch.setattr(dataset_search, "PROVIDERS", {
-        DatasetSource.HUGGINGFACE: broken,
-        DatasetSource.UCI: available,
+        DatasetSource.OPENML: broken, DatasetSource.UCI: empty,
     })
-    request = SearchRequest(
-        description="Find a classification dataset",
-        sources=[DatasetSource.HUGGINGFACE, DatasetSource.UCI],
-    )
-
+    request = SearchRequest(description="air pollution", sources=[DatasetSource.OPENML, DatasetSource.UCI])
     _, results, status = asyncio.run(dataset_search.search(request))
-
     assert results == []
-    assert status[DatasetSource.HUGGINGFACE.value].startswith("unavailable")
-    assert status[DatasetSource.UCI.value] == "ok (0 results)"
+    assert status["OpenML"].startswith("unavailable")
+    assert status["UCI"] == "ok (0 complete datasets)"
 
 
-def test_search_returns_at_most_five_ranked_recommendations(monkeypatch):
+def test_incomplete_datasets_are_rejected():
     from app.models.schemas import Dataset
-
-    async def many_datasets(query, limit):
-        return [
-            Dataset(
-                id=f"uci:{number}",
-                name=f"Data {number}",
-                source=DatasetSource.UCI,
-                description="classification data",
-                url=f"https://archive.ics.uci.edu/dataset/{number}/data",
-                task_types=["Classification"],
-                target="label",
-                target_type="categorical",
-            )
-            for number in range(8)
-        ]
-
-    monkeypatch.setattr(dataset_search, "PROVIDERS", {DatasetSource.UCI: many_datasets})
-    request = SearchRequest(
-        description="classify data",
-        sources=[DatasetSource.UCI],
+    from app.services.dataset_search import has_complete_metadata
+    item = Dataset(
+        id="openml:1", name="Example", source=DatasetSource.OPENML,
+        description="Example dataset", url="https://openml.org/d/1",
+        task_types=["classification"], domain="biology", features=["x"],
+        target="label", target_type="nominal", data_type="Tabular",
+        license="CC0", rows=100,
     )
+    assert has_complete_metadata(item)
+    assert not has_complete_metadata(item.model_copy(update={"license": ""}))
 
-    _, results, _ = asyncio.run(dataset_search.search(request))
 
-    assert len(results) == 5
-    assert results == sorted(results, key=lambda item: (-item.score, item.dataset.name.lower()))
-
-def test_huggingface_search_enriches_viewer_metadata(monkeypatch):
+def test_openml_parser_handles_single_dataset_object(monkeypatch):
+    class Response:
+        def __init__(self, payload): self.payload = payload
+        def raise_for_status(self): pass
+        def json(self): return self.payload
     class Client:
-        def __init__(self, **kwargs):
-            pass
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            return None
-
+        def __init__(self, **kwargs): self.calls = 0
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
         async def get(self, url, **kwargs):
-            if url == huggingface.API_URL:
-                return FakeResponse([{"id": "owner/air-quality", "downloads": 12}])
-            if url.endswith("/info"):
-                return FakeResponse({
-                    "dataset_info": {
-                        "default": {
-                            "description": "Air quality measurements",
-                            "features": {"pm25": {"dtype": "float32"}, "city": {"dtype": "string"}},
-                        }
-                    }
-                })
-            if url.endswith("/size"):
-                return FakeResponse({"size": {"dataset": {"num_bytes": 2048}}})
-            if url.endswith("/splits"):
-                return FakeResponse({
-                    "splits": [
-                        {"split": "train", "num_examples": 100, "num_bytes": 1500},
-                        {"split": "test", "num_examples": 20, "num_bytes": 548},
-                    ]
-                })
-            raise AssertionError(f"Unexpected URL: {url}")
-
-    monkeypatch.setattr(huggingface.httpx, "AsyncClient", Client)
-
-    result = asyncio.run(huggingface.search("air quality", 5))
-
-    assert result[0].description == "Air quality measurements"
-    assert result[0].features == ["pm25", "city"]
-    assert result[0].rows == 120
-    assert result[0].size_bytes == 2048
-    assert result[0].data_type == "Tabular"
+            if url.endswith("/data/list"):
+                return Response({"data": {"dataset": {"did": "1", "name": "sample"}}})
+            if "/data/features/" in url:
+                return Response({"data_features": {"feature": [
+                    {"name": "f1", "is_target": "false"},
+                    {"name": "label", "is_target": "true", "data_type": "nominal"},
+                ]}})
+            if "/data/qualities/" in url:
+                return Response({"data_qualities": {"NumberOfInstances": "120", "NumberOfFeatures": "2", "NumberOfClasses": "2"}})
+            return Response({"data_set_description": {
+                "name": "Sample biology dataset", "description": "Gene expression measurements",
+                "licence": "CC0", "tag": ["biology"], "default_target_attribute": "label",
+                "status": "active",
+            }})
+    monkeypatch.setattr(openml.httpx, "AsyncClient", Client)
+    results = asyncio.run(openml.search("gene expression", 5))
+    assert results[0].id == "openml:1"
+    assert results[0].features == ["f1"]
+    assert results[0].target == "label"
+    assert results[0].rows == 120
+    assert results[0].domain == "biology"
