@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import type { Dataset, Recommendation, SearchResponse, Source } from "./types";
 
 const API = import.meta.env.VITE_API_URL ?? "http://localhost:8765";
-const SOURCES: Source[] = ["OpenML", "UCI"];
+const SOURCES: Source[] = ["Hugging Face", "OpenML", "UCI"];
 const SCORE_WEIGHTS: Record<string, number> = {
   task_relevance: 30,
   semantic_similarity: 25,
@@ -153,7 +153,7 @@ function App() {
               <FilterSelect label="Domain" filterKey="domain" values={results.map(({ dataset }) => dataset.domain).filter((value): value is string => Boolean(value))} filters={filters} setFilters={setFilters} />
               <FilterSelect label="Format" filterKey="data_type" values={results.map(({ dataset }) => dataset.data_type).filter((value): value is string => Boolean(value))} filters={filters} setFilters={setFilters} />
               <FilterSelect label="License" filterKey="license" values={results.map(({ dataset }) => dataset.license).filter((value): value is string => Boolean(value))} filters={filters} setFilters={setFilters} />
-              <FilterSelect label="Availability" filterKey="availability" values={results.map(({ dataset }) => dataset.download_url || dataset.source === "Kaggle" ? "download" : "view")} filters={filters} setFilters={setFilters} />
+              <FilterSelect label="Availability" filterKey="availability" values={results.map(({ dataset }) => dataset.download_url ? "download" : "view")} filters={filters} setFilters={setFilters} />
             </div>
           </section>
           <div className="results-grid">
@@ -215,15 +215,15 @@ function DatasetCard({ item, checked, compareDisabled, onCompare, onDownload }: 
         })}
       </details>
       <div className="metadata">
-        <span>License <b>{dataset.license}</b></span>
-        <span>Rows <b>{dataset.rows.toLocaleString()}</b></span>
+        {dataset.license && <span>License <b>{dataset.license}</b></span>}
+        {dataset.rows !== null && <span>Rows <b>{dataset.rows.toLocaleString()}</b></span>}
+        {dataset.target && <span>Target <b>{dataset.target}</b></span>}
+        {dataset.features.length > 0 && <span>Features <b>{dataset.features.join(", ")}</b></span>}
       </div>
       
       <div className="card-actions">
         <a className="secondary-button" href={dataset.url} target="_blank" rel="noreferrer">View dataset ↗</a>
-        {dataset.download_url || dataset.source === "Kaggle"
-          ? <button className="secondary-button" onClick={() => onDownload(dataset)}>Download</button>
-          : }
+        {dataset.download_url && <button className="secondary-button" onClick={() => onDownload(dataset)}>Download</button>}
         <label className="compare-check">
           <input type="checkbox" checked={checked} onChange={() => onCompare(dataset.id)} disabled={compareDisabled} />
           Compare
@@ -256,11 +256,11 @@ function Comparison({ recommendations }: { recommendations: Recommendation[] }) 
   const datasets = recommendations.map(({ dataset }) => dataset);
   const columns: [string, (dataset: Dataset) => string][] = [
     ["Source", (dataset) => dataset.source],
-    ["Description", (dataset) => dataset.description],
-    ["Task", (dataset) => dataset.task_types.join(", ")],
-    ["Rows", (dataset) => dataset.rows.toLocaleString()],
-    ["Features", (dataset) => dataset.features.join(", ")],
-    ["License", (dataset) => dataset.license],
+    ["Description", (dataset) => dataset.description ?? "—"],
+    ["Task", (dataset) => dataset.task_types.join(", ") || "—"],
+    ["Rows", (dataset) => dataset.rows === null ? "—" : dataset.rows.toLocaleString()],
+    ["Features", (dataset) => dataset.features.join(", ") || "—"],
+    ["License", (dataset) => dataset.license ?? "—"],
   ];
   return (
     <section className="comparison">
