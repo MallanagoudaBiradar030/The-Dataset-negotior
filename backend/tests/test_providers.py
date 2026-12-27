@@ -183,3 +183,47 @@ def test_search_returns_at_most_five_ranked_recommendations(monkeypatch):
 
     assert len(results) == 5
     assert results == sorted(results, key=lambda item: (-item.score, item.dataset.name.lower()))
+
+def test_huggingface_search_enriches_viewer_metadata(monkeypatch):
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url, **kwargs):
+            if url == huggingface.API_URL:
+                return FakeResponse([{"id": "owner/air-quality", "downloads": 12}])
+            if url.endswith("/info"):
+                return FakeResponse({
+                    "dataset_info": {
+                        "default": {
+                            "description": "Air quality measurements",
+                            "features": {"pm25": {"dtype": "float32"}, "city": {"dtype": "string"}},
+                        }
+                    }
+                })
+            if url.endswith("/size"):
+                return FakeResponse({"size": {"dataset": {"num_bytes": 2048}}})
+            if url.endswith("/splits"):
+                return FakeResponse({
+                    "splits": [
+                        {"split": "train", "num_examples": 100, "num_bytes": 1500},
+                        {"split": "test", "num_examples": 20, "num_bytes": 548},
+                    ]
+                })
+            raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr(huggingface.httpx, "AsyncClient", Client)
+
+    result = asyncio.run(huggingface.search("air quality", 5))
+
+    assert result[0].description == "Air quality measurements"
+    assert result[0].features == ["pm25", "city"]
+    assert result[0].rows == 120
+    assert result[0].size_bytes == 2048
+    assert result[0].data_type == "Tabular"
