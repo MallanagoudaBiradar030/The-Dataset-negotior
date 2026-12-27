@@ -210,7 +210,8 @@ function DatasetCard({ item, checked, compareDisabled, onCompare, onDownload }: 
         {Object.entries(item.factors).map(([factor, value]) => {
           const label = factor.replace(/_/g, " ");
           const weight = SCORE_WEIGHTS[factor] ?? 0;
-          return <span key={factor}>{label} ({weight}%) <b>{Math.round(value)}%</b></span>;
+          const contribution = value * weight / 100;
+          return <span key={factor}>{label}: {Math.round(value)}% × {weight}% = <b>{contribution.toFixed(1)} points</b></span>;
         })}
       </details>
       <div className="metadata">
