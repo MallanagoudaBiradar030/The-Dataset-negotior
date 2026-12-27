@@ -98,7 +98,7 @@ def test_uci_search_normalizes_repository_api_response(monkeypatch):
                         "name": "Iris",
                         "abstract": "Iris flower data",
                         "tasks": ["Classification"],
-                        "characteristics": "Multivariate",
+                        "characteristics": ["Tabular"],
                         "num_instances": 150,
                         "num_features": 4,
                         "variables": [
@@ -127,6 +127,7 @@ def test_uci_search_normalizes_repository_api_response(monkeypatch):
     assert result[0].rows == 150
     assert result[0].target == "class"
     assert result[0].features == ["sepal length"]
+    assert result[0].data_type == "Tabular"
     assert result[0].download_url.endswith("/iris.zip")
     assert result[0].url == "https://archive.ics.uci.edu/dataset/53"
 
