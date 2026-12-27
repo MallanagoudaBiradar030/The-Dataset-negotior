@@ -63,9 +63,10 @@ function App() {
     })),
     [results, filters],
   );
+
   const selected: Recommendation[] = results
     .filter(({ dataset }) => checked.includes(dataset.id))
-    .slice(0, 5)
+    .slice(0, 5);
 
   function toggleSource(source: Source) {
     setSelectedSources((current) =>
@@ -133,7 +134,7 @@ function App() {
         {error && <p className="error" role="alert">{error}</p>}
       </section>
 
-      {(Object.keys(providers).length > 0) && (
+      {Object.keys(providers).length > 0 && (
         <section className="provider-status" aria-label="Provider status">
           {Object.entries(providers).map(([source, status]) => (
             <span key={source} className={status.startsWith("ok") ? "status-ok" : "status-warn"}>
@@ -153,7 +154,7 @@ function App() {
               <FilterSelect label="Domain" filterKey="domain" values={results.map(({ dataset }) => dataset.domain).filter((value): value is string => Boolean(value))} filters={filters} setFilters={setFilters} />
               <FilterSelect label="Format" filterKey="data_type" values={results.map(({ dataset }) => dataset.data_type).filter((value): value is string => Boolean(value))} filters={filters} setFilters={setFilters} />
               <FilterSelect label="License" filterKey="license" values={results.map(({ dataset }) => dataset.license).filter((value): value is string => Boolean(value))} filters={filters} setFilters={setFilters} />
-              <FilterSelect label="Availability" filterKey="availability" values={results.map(({ dataset }) => dataset.download_url || dataset.source === "Kaggle" ? "download" : "view")} filters={filters} setFilters={setFilters} />
+              <FilterSelect label="Availability" filterKey="availability" values={results.map(({ dataset }) => dataset.download_url ? "download" : "view")} filters={filters} setFilters={setFilters} />
             </div>
           </section>
           <div className="results-grid">
@@ -169,7 +170,7 @@ function App() {
             ))}
           </div>
           {selected.length > 0 && <Comparison recommendations={selected} />}
-          {filtered.length === 0 && <p className="empty-state">No datasets match this source filter.</p>}
+          {filtered.length === 0 && <p className="empty-state">No datasets match the selected filters.</p>}
         </>
       )}
 
@@ -218,12 +219,11 @@ function DatasetCard({ item, checked, compareDisabled, onCompare, onDownload }: 
         <span>License <b>{dataset.license}</b></span>
         <span>Rows <b>{dataset.rows.toLocaleString()}</b></span>
       </div>
-      
       <div className="card-actions">
         <a className="secondary-button" href={dataset.url} target="_blank" rel="noreferrer">View dataset ↗</a>
-        {dataset.download_url || dataset.source === "Kaggle"
-          ? <button className="secondary-button" onClick={() => onDownload(dataset)}>Download</button>
-          : }
+        {dataset.download_url && (
+          <button className="secondary-button" onClick={() => onDownload(dataset)}>Download</button>
+        )}
         <label className="compare-check">
           <input type="checkbox" checked={checked} onChange={() => onCompare(dataset.id)} disabled={compareDisabled} />
           Compare
