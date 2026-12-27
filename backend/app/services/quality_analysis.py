@@ -1,14 +1,13 @@
 from app.models.schemas import Dataset
 
 def analyze(dataset: Dataset) -> dict:
-    # Search filtering guarantees these fields exist before a Dataset reaches scoring.
     checks = {
         "description": bool(dataset.description),
         "license": bool(dataset.license),
         "features": bool(dataset.features),
-        "data_type": bool(dataset.data_type),
-        "rows": bool(dataset.rows and dataset.rows > 0),
-        "task": bool(dataset.task_types),
+        "data_format": bool(dataset.data_type or dataset.metadata.get("tags")),
+        "size": dataset.size_bytes is not None or dataset.rows is not None,
+        "task_metadata": bool(dataset.task_types or dataset.target),
         "target": bool(dataset.target and dataset.target_type),
         "domain": bool(dataset.domain),
         "source_link": bool(dataset.url),
@@ -17,7 +16,7 @@ def analyze(dataset: Dataset) -> dict:
     return {
         "score": score,
         "indicators": checks,
-        "assessment": "Required metadata verified" if score == 100 else "Required metadata incomplete",
-        "limitations": [],
+        "assessment": "Required metadata verified" if score == 100 else "Some metadata is missing" if score >= 50 else "Limited metadata available",
+        "limitations": [f"{key.replace('_', ' ')} not provided by source" for key, present in checks.items() if not present],
         "content_inspected": False,
     }
