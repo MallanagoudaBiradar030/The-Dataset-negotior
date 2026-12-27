@@ -1,9 +1,9 @@
-export type Source = "UCI" | "OpenML";
+export type Source = "Hugging Face" | "OpenML" | "UCI";
 export interface Dataset {
-  id: string; name: string; source: Source; description: string; url: string;
-  task_types: string[]; domain: string; features: string[]; target: string;
-  target_type: string; data_type: string; license: string; size_bytes: number | null;
-  rows: number; downloads: number | null; download_url: string | null;
+  id: string; name: string; source: Source; description: string | null; url: string;
+  task_types: string[]; domain: string | null; features: string[]; target: string | null;
+  target_type: string | null; data_type: string | null; license: string | null;
+  size_bytes: number | null; rows: number | null; downloads: number | null; download_url: string | null;
 }
 export interface Recommendation {
   dataset: Dataset; score: number; factors: Record<string, number>;
