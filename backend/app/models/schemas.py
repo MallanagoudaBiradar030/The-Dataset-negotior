@@ -8,6 +8,9 @@ class DatasetSource(StrEnum):
     HUGGINGFACE = "Hugging Face"
     KAGGLE = "Kaggle"
     UCI = "UCI"
+    OPENML = "OpenML"
+    DATA_GOV = "Data.gov"
+    ZENODO = "Zenodo"
 
 
 class TaskRequirements(BaseModel):
