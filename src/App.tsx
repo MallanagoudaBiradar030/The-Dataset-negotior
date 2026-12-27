@@ -58,7 +58,7 @@ function App() {
         : key === "domain" ? [dataset.domain ?? ""]
         : key === "data_type" ? [dataset.data_type ?? ""]
         : key === "license" ? [dataset.license ?? ""]
-        : [dataset.download_url || dataset.source === "Kaggle" ? "download" : "view"];
+        : [dataset.download_url ? "download" : "view"];
       return actual.some((value) => values.includes(value));
     })),
     [results, filters],
@@ -223,7 +223,7 @@ function DatasetCard({ item, checked, compareDisabled, onCompare, onDownload }: 
         <a className="secondary-button" href={dataset.url} target="_blank" rel="noreferrer">View dataset ↗</a>
         {dataset.download_url || dataset.source === "Kaggle"
           ? <button className="secondary-button" onClick={() => onDownload(dataset)}>Download</button>
-          : <span className="unavailable">Download unavailable</span>}
+          : }
         <label className="compare-check">
           <input type="checkbox" checked={checked} onChange={() => onCompare(dataset.id)} disabled={compareDisabled} />
           Compare
@@ -259,7 +259,6 @@ function Comparison({ recommendations }: { recommendations: Recommendation[] }) 
     ["Description", (dataset) => dataset.description],
     ["Task", (dataset) => dataset.task_types.join(", ")],
     ["Rows", (dataset) => dataset.rows.toLocaleString()],
-    ["Size", (dataset) => dataset.size_bytes ? `${(dataset.size_bytes / 1_000_000).toFixed(1)} MB` : "Not available"],
     ["Features", (dataset) => dataset.features.join(", ")],
     ["License", (dataset) => dataset.license],
   ];
