@@ -5,13 +5,16 @@ from app.services.comparison import compare
 from app.services.dataset_search import search
 from app.services.download import download
 from app.services.task_understanding import understand
-from app.providers import huggingface, kaggle, uci
+from app.providers import data_gov, huggingface, kaggle, openml, uci, zenodo
 
 router = APIRouter(prefix="/api")
 PROVIDERS = {
     "hf:": huggingface.search,
     "kaggle:": kaggle.search,
     "uci:": uci.search,
+    "openml:": openml.search,
+    "datagov:": data_gov.search,
+    "zenodo:": zenodo.search,
 }
 
 
