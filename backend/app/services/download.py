@@ -1,7 +1,7 @@
 import re
 import tempfile
-from urllib.parse import urljoin
-from urllib.parse import urlparse
+from pathlib import PurePosixPath
+from urllib.parse import unquote, urljoin, urlparse
 
 import httpx
 from fastapi import HTTPException
@@ -9,6 +9,23 @@ from fastapi.responses import StreamingResponse
 
 from app.config import KAGGLE_KEY, KAGGLE_USERNAME, MAX_DOWNLOAD_BYTES
 from app.models.schemas import Dataset, DatasetSource
+
+
+INITIAL_DOWNLOAD_HOSTS = {
+    "www.kaggle.com", "huggingface.co", "archive.ics.uci.edu",
+    "openml.org", "www.openml.org",
+}
+
+
+def _size_limit_message() -> str:
+    limit_mb = max(1, MAX_DOWNLOAD_BYTES // (1024 * 1024))
+    return f"Dataset exceeds the {limit_mb} MiB download limit."
+
+
+def validate_download_url(url: str) -> None:
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in INITIAL_DOWNLOAD_HOSTS:
+        raise HTTPException(400, "Download URL is not from a supported provider.")
 
 
 async def download(dataset: Dataset) -> StreamingResponse:
@@ -25,9 +42,7 @@ async def download(dataset: Dataset) -> StreamingResponse:
         auth = None
     else:
         raise HTTPException(501, "This provider does not expose a supported direct download for this dataset.")
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname not in {"www.kaggle.com", "huggingface.co", "archive.ics.uci.edu"}:
-        raise HTTPException(400, "Download URL is not from a supported provider.")
+    validate_download_url(url)
 
     client = httpx.AsyncClient(follow_redirects=False, timeout=30)
     try:
@@ -41,6 +56,7 @@ async def download(dataset: Dataset) -> StreamingResponse:
             if urlparse(redirected_url).scheme != "https" or redirected_host not in {
                 "www.kaggle.com", "storage.googleapis.com", "archive.ics.uci.edu",
                 "huggingface.co", "cdn-lfs.huggingface.co", "cas-bridge.xethub.hf.co",
+                "openml.org", "www.openml.org",
             }:
                 raise HTTPException(502, "Provider redirected to an unsupported download host.")
             await upstream.aclose()
@@ -59,9 +75,22 @@ async def download(dataset: Dataset) -> StreamingResponse:
     if length and length.isdigit() and int(length) > MAX_DOWNLOAD_BYTES:
         await upstream.aclose()
         await client.aclose()
-        raise HTTPException(413, "Dataset exceeds the 100 MB download limit.")
+        raise HTTPException(413, _size_limit_message())
     media_type = upstream.headers.get("content-type", "application/octet-stream")
-    filename = re.sub(r"[^A-Za-z0-9._-]", "-", dataset.id)[:100] or "dataset"
+    disposition = upstream.headers.get("content-disposition", "")
+    filename_match = re.search(
+        r"filename\*?=(?:UTF-8'')?[\"']?([^;\"']+)",
+        disposition,
+        re.IGNORECASE,
+    )
+    filename = unquote(filename_match.group(1).strip()) if filename_match else ""
+    filename = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    if not filename:
+        filename = unquote(urlparse(str(upstream.url)).path.rsplit("/", 1)[-1])
+    if not PurePosixPath(filename).suffix:
+        extension = (dataset.data_format or "data").split(",", 1)[0].strip().lstrip(".")
+        filename = f"{filename or dataset.id}.{extension}"
+    filename = re.sub(r"[^A-Za-z0-9._-]", "-", filename)[:120] or "dataset.data"
     buffered = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
     count = 0
     try:
@@ -71,7 +100,7 @@ async def download(dataset: Dataset) -> StreamingResponse:
                 await upstream.aclose()
                 await client.aclose()
                 buffered.close()
-                raise HTTPException(413, "Dataset exceeds the 100 MB download limit.")
+                raise HTTPException(413, _size_limit_message())
             buffered.write(chunk)
     except HTTPException:
         raise
@@ -95,5 +124,5 @@ async def download(dataset: Dataset) -> StreamingResponse:
     return StreamingResponse(
         chunks(),
         media_type=media_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}.zip"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

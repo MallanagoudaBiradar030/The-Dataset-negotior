@@ -48,6 +48,13 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .provider-status span { display: flex; align-items: center; gap: 6px; }
 .provider-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .provider-status .status-warn i { background: #edbe69; }
+.support-panels { max-width: 860px; margin: 25px auto 0; color: var(--muted); font-size: 11px; }
+.support-panels > summary { width: fit-content; margin: 0 auto; color: #a9b8bf; cursor: pointer; }
+.support-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 15px; padding: 15px; border: 1px solid var(--line); border-radius: 8px; background: rgba(25,34,43,.75); }
+.support-grid h2 { margin: 0 0 10px; font-size: 13px; }
+.support-grid p { margin: 6px 0; }
+.history-item { display: block; max-width: 100%; margin: 5px 0; padding: 0; overflow: hidden; border: 0; background: transparent; color: #a9b8bf; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.history-item:hover { color: var(--accent); }
 .results-heading { display: flex; justify-content: space-between; align-items: end; gap: 18px; margin: 67px 0 18px; }
 h2 { margin: 8px 0 0; font: 700 22px Manrope, sans-serif; letter-spacing: -.6px; }
 .count { display: inline-grid; place-items: center; min-width: 25px; padding: 3px 6px; border: 1px solid #34414a; border-radius: 5px; color: #a7b4bd; font: 11px "DM Mono", monospace; vertical-align: 2px; }
@@ -60,6 +67,7 @@ select { min-width: 128px; padding: 8px 10px; color: #e7edf1; border: 1px solid 
 .card-top { display: flex; justify-content: space-between; align-items: center; }
 .source-badge { padding: 4px 7px; border-radius: 4px; background: rgba(110, 169, 255, .12); color: #89b7ff; font: 10px "DM Mono", monospace; }
 .source-badge.kaggle { background: rgba(71, 178, 225, .12); color: #72c6e8; }
+.source-badge.openml { background: rgba(255, 190, 92, .12); color: #f0bf72; }
 .source-badge.uci { background: rgba(189, 145, 255, .12); color: #c09aff; }
 .score { display: flex; align-items: baseline; gap: 3px; color: var(--accent); }
 .score strong { font: 700 20px Manrope, sans-serif; }
@@ -81,6 +89,9 @@ select { min-width: 128px; padding: 8px 10px; color: #e7edf1; border: 1px solid 
 .score-details summary { width: fit-content; color: #a9b8bf; cursor: pointer; }
 .score-details > span { display: flex; justify-content: space-between; max-width: 230px; padding-top: 5px; text-transform: capitalize; }
 .score-details b { color: #d7e1e4; font-family: "DM Mono", monospace; }
+.feature-details { margin: 9px 0 0; color: #9eabb3; font-size: 9px; }
+.feature-details summary, .methodology summary { color: #a9b8bf; cursor: pointer; }
+.feature-details p { margin: 7px 0 0; overflow-wrap: anywhere; line-height: 1.5; }
 .metadata { display: flex; gap: 22px; padding: 9px 0; border-top: 1px solid rgba(255,255,255,.07); border-bottom: 1px solid rgba(255,255,255,.07); color: var(--muted); font-size: 9px; }
 .metadata b { display: block; max-width: 180px; overflow: hidden; margin-top: 3px; color: #d0d8dd; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .limitations { margin: 8px 0 0; color: #cfad77; font-size: 9px; }
@@ -90,6 +101,10 @@ select { min-width: 128px; padding: 8px 10px; color: #e7edf1; border: 1px solid 
 .unavailable { color: #89949e; font-size: 9px; }
 .compare-check { margin-left: auto; font-size: 10px; }
 .comparison { margin-top: 53px; }
+.comparison-controls { display: flex; align-items: center; gap: 12px; margin-top: 26px; color: var(--muted); font-size: 11px; }
+.comparison-controls p { margin: 0; }
+.methodology { margin-top: 30px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.methodology p { max-width: 760px; margin: 10px 0 0; }
 .table-scroll { overflow-x: auto; margin-top: 17px; border: 1px solid var(--line); border-radius: 8px; }
 table { width: 100%; border-collapse: collapse; min-width: 600px; font-size: 10px; }
 th, td { min-width: 130px; padding: 11px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -113,6 +128,8 @@ footer { margin-top: 64px; padding-top: 17px; border-top: 1px solid rgba(255,255
   .primary-button { align-self: stretch; }
   .results-heading { align-items: start; flex-direction: column; margin-top: 49px; }
   .results-grid { grid-template-columns: 1fr; }
+  .support-grid { grid-template-columns: 1fr; }
+  .comparison-controls { align-items: flex-start; flex-direction: column; }
   .comparison { margin-top: 42px; }
 }
 

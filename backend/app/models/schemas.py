@@ -8,6 +8,7 @@ class DatasetSource(StrEnum):
     HUGGINGFACE = "Hugging Face"
     KAGGLE = "Kaggle"
     UCI = "UCI"
+    OPENML = "OpenML"
 
 
 class TaskRequirements(BaseModel):
@@ -29,15 +30,19 @@ class Dataset(BaseModel):
     task_types: list[str] = Field(default_factory=list)
     domain: str | None = None
     features: list[str] = Field(default_factory=list)
+    feature_count: int | None = None
     target: str | None = None
     target_type: str | None = None
+    target_status: str | None = None
     data_type: str | None = None
+    data_format: str | None = None
     license: str | None = None
     size_bytes: int | None = None
     rows: int | None = None
     downloads: int | None = None
     last_updated: str | None = None
     download_url: str | None = None
+    metadata_verified: bool = False
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -53,13 +58,24 @@ class ScoreFactors(BaseModel):
     semantic_similarity: float
     feature_compatibility: float
     domain_relevance: float
-    metadata_completeness: float
+    metadata_quality: float
+    usability: float
+
+
+class WeightedContributions(BaseModel):
+    task_relevance: float
+    semantic_similarity: float
+    feature_compatibility: float
+    metadata_quality: float
+    domain_relevance: float
+    usability: float
 
 
 class DatasetRecommendation(BaseModel):
     dataset: Dataset
     score: float
     factors: ScoreFactors
+    weighted_contributions: WeightedContributions
     compatibility: dict[str, Any]
     quality: dict[str, Any]
     explanation: str
@@ -69,10 +85,11 @@ class SearchResponse(BaseModel):
     requirements: TaskRequirements
     results: list[DatasetRecommendation]
     providers: dict[str, str]
+    verified_count: int = 0
 
 
 class CompareRequest(BaseModel):
-    datasets: list[Dataset] = Field(min_length=1, max_length=5)
+    dataset_ids: list[str] = Field(min_length=1, max_length=5)
 
 
 class CompareResponse(BaseModel):

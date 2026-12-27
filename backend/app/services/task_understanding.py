@@ -6,12 +6,15 @@ TASK_PATTERNS = {
     "computer vision": r"\b(images?|vision|photographs?|pictures?)\b",
     "natural language processing": r"\b(nlp|text|sentiment|language|document)\b",
     "time series forecasting": r"\b(time.?series|forecast(?:ing)?|temporal|sequence)\b",
-    "classification": r"\b(classif(?:y|ication|ying)|categor(?:y|ical)|predict(?:ing)? .*category)\b",
-    "regression": r"\b(regress(?:ion|ing)?|predict(?:ing)? .*price|forecast(?:ing)? .*value)\b",
+    "classification": r"\b(classif(?:y|ication|ying)|categor(?:y|ical)|predict(?:ing)? .*category|(?:disease|fake news|accident|fraud) prediction|detection)\b",
+    "regression": r"\b(regress(?:ion|ing)?|(?:house price|crop yield|air pollution|temperature|stock|sales) prediction|predict(?:ing)? .*(?:price|yield|pollution|temperature|value)|forecast(?:ing)? .*value)\b",
     "clustering": r"\b(cluster(?:ing)?|group(?:ing)? .*similar)\b",
     "recommendation systems": r"\b(recommend(?:ation|er)?|personaliz(?:ation|ed))\b",
 }
 DOMAINS = {
+    "environment": ["air", "pollution", "climate", "environment", "weather"],
+    "agriculture": ["crop", "agriculture", "farm", "yield", "soil"],
+    "news": ["news", "fake news", "misinformation"],
     "housing": ["house", "housing", "real estate", "property"],
     "healthcare": ["health", "medical", "clinical", "patient", "disease"],
     "finance": ["finance", "financial", "stock", "credit"],
