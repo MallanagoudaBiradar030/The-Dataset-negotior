@@ -21,7 +21,7 @@ class FakeResponse:
 def fake_client(monkeypatch, provider, payload):
     class Client:
         def __init__(self, **kwargs):
-            pass
+            self.payload = payload
 
         async def __aenter__(self):
             return self
@@ -30,7 +30,7 @@ def fake_client(monkeypatch, provider, payload):
             return None
 
         async def get(self, *args, **kwargs):
-            return FakeResponse(payload)
+            return FakeResponse(self.payload)
 
     monkeypatch.setattr(provider.httpx, "AsyncClient", Client)
 
@@ -85,31 +85,50 @@ def test_kaggle_search_requires_configured_credentials(monkeypatch):
 
 
 def test_uci_search_normalizes_repository_api_response(monkeypatch):
-    fake_client(monkeypatch, uci, {
-        "result": {
-            "dataset": [{
-                "uci_id": 53,
-                "name": "Iris",
-                "abstract": "Iris flower data",
-                "tasks": "Classification",
-                "characteristics": "Multivariate",
-                "num_instances": 150,
-                "num_features": 4,
-                "target_col": "class",
-                "feature_types": "Real, Categorical",
-                "link": "https://archive.ics.uci.edu/static/public/53/iris.zip",
-            }]
-        }
-    })
+    class Client:
+        def __init__(self, **kwargs):
+            self.responses = [
+                {
+                    "status": 200,
+                    "data": [{"id": 53, "name": "Iris"}],
+                },
+                {
+                    "status": 200,
+                    "data": {
+                        "name": "Iris",
+                        "abstract": "Iris flower data",
+                        "tasks": ["Classification"],
+                        "characteristics": "Multivariate",
+                        "num_instances": 150,
+                        "num_features": 4,
+                        "variables": [
+                            {"name": "sepal length", "role": "Feature"},
+                            {"name": "class", "role": "Target", "type": "Categorical"},
+                        ],
+                        "data_url": "https://archive.ics.uci.edu/static/public/53/iris.zip",
+                    },
+                },
+            ]
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, *args, **kwargs):
+            return FakeResponse(self.responses.pop(0))
+
+    monkeypatch.setattr(uci.httpx, "AsyncClient", Client)
 
     result = asyncio.run(uci.search("iris", 5))
 
     assert result[0].id == "uci:53"
     assert result[0].rows == 150
     assert result[0].target == "class"
-    assert result[0].features == []
+    assert result[0].features == ["sepal length"]
     assert result[0].download_url.endswith("/iris.zip")
-    assert result[0].url == "https://archive.ics.uci.edu/dataset/53/iris"
+    assert result[0].url == "https://archive.ics.uci.edu/dataset/53"
 
 
 def test_provider_failures_are_reported_independently(monkeypatch):
