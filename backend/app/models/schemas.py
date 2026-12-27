@@ -3,8 +3,12 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 class DatasetSource(StrEnum):
+    HUGGINGFACE = "Hugging Face"
+    KAGGLE = "Kaggle"
     UCI = "UCI"
     OPENML = "OpenML"
+    DATA_GOV = "Data.gov"
+    ZENODO = "Zenodo"
 
 class TaskRequirements(BaseModel):
     description: str
@@ -19,17 +23,17 @@ class Dataset(BaseModel):
     id: str
     name: str
     source: DatasetSource
-    description: str
+    description: str | None = None
     url: str
-    task_types: list[str] = Field(min_length=1)
-    domain: str
-    features: list[str] = Field(min_length=1)
-    target: str
-    target_type: str
-    data_type: str
-    license: str
+    task_types: list[str] = Field(default_factory=list)
+    domain: str | None = None
+    features: list[str] = Field(default_factory=list)
+    target: str | None = None
+    target_type: str | None = None
+    data_type: str | None = None
+    license: str | None = None
     size_bytes: int | None = None
-    rows: int = Field(gt=0)
+    rows: int | None = None
     downloads: int | None = None
     last_updated: str | None = None
     download_url: str | None = None
@@ -37,7 +41,7 @@ class Dataset(BaseModel):
 
 class SearchRequest(BaseModel):
     description: str = Field(min_length=3, max_length=2000)
-    sources: list[DatasetSource] = Field(default_factory=lambda: list(DatasetSource))
+    sources: list[DatasetSource] = Field(default_factory=lambda: [DatasetSource.OPENML, DatasetSource.UCI])
     limit_per_source: int = Field(default=10, ge=1, le=50)
     filters: dict[str, list[str]] = Field(default_factory=dict)
 
