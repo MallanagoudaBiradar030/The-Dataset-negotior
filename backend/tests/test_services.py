@@ -100,3 +100,28 @@ def test_search_input_validation():
 
     with pytest.raises(ValueError):
         SearchRequest(description="x")
+
+
+def test_unknown_task_gets_neutral_task_score_and_environment_domain_match():
+    item = dataset(
+        name="Air Pollution Measurements",
+        description="Air quality and pollution measurements including PM2.5 emissions",
+        domain="environment",
+        features=["pm25", "pm10", "temperature"],
+        data_type="tabular",
+    )
+    result = recommend(item, understand("air pollution"))
+    assert result.factors.task_relevance == 50
+    assert result.factors.domain_relevance == 100
+    assert result.factors.semantic_similarity > 0
+    assert 0 < result.score <= 100
+
+
+def test_weighted_score_equals_sum_of_weighted_factors():
+    from app.services.recommendation import WEIGHTS
+
+    requirements = understand("regression for predicting house prices")
+    result = recommend(dataset(), requirements)
+    expected = round(sum(getattr(result.factors, key) * weight for key, weight in WEIGHTS.items()), 1)
+    assert result.score == expected
+    assert sum(WEIGHTS.values()) == pytest.approx(1.0)
