@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import type { Dataset, Recommendation, SearchResponse, Source } from "./types";
 
 const API = import.meta.env.VITE_API_URL ?? "http://localhost:8765";
-const SOURCES: Source[] = ["OpenML", "UCI"];
+const SOURCES: Source[] = ["Hugging Face", "Kaggle", "OpenML", "UCI"];
 const SCORE_WEIGHTS: Record<string, number> = {
   task_relevance: 30,
   semantic_similarity: 25,
@@ -36,7 +36,7 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ description, sources: selectedSources, limit_per_source: 10 }),
       });
-      if (!response.ok) throw new Error((await response.json()).detail ?? "Dataset search failed.");
+      if (!response.ok) { const body = await response.json().catch(() => ({})); const detail = body.detail; throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail ?? `Dataset search failed (${response.status}).`)); }
       const data: SearchResponse = await response.json();
       setResults(data.results);
       setProviders(data.providers);

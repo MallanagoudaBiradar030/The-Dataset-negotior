@@ -5,7 +5,7 @@ from app.services import dataset_search
 
 
 def test_provider_registry_contains_only_complete_ml_catalogs():
-    assert set(dataset_search.PROVIDERS) == {DatasetSource.OPENML, DatasetSource.UCI}
+    assert set(dataset_search.PROVIDERS) == {DatasetSource.HUGGINGFACE, DatasetSource.KAGGLE, DatasetSource.OPENML, DatasetSource.UCI}
 
 
 def test_search_reports_provider_failures_independently(monkeypatch):

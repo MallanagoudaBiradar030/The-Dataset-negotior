@@ -1,13 +1,20 @@
 from fastapi import APIRouter, HTTPException
+
 from app.models.schemas import CompareRequest, CompareResponse, Dataset, SearchRequest, SearchResponse
 from app.services.comparison import compare
 from app.services.dataset_search import search
 from app.services.download import download
 from app.services.task_understanding import understand
-from app.providers import openml, uci
+from app.providers import huggingface, kaggle, openml, uci
 
 router = APIRouter(prefix="/api")
-PROVIDERS = {"openml:": openml.search, "uci:": uci.search}
+PROVIDERS = {
+    "hf:": huggingface.search,
+    "kaggle:": kaggle.search,
+    "openml:": openml.search,
+    "uci:": uci.search,
+}
+
 
 async def _lookup_dataset(dataset_id: str) -> Dataset:
     provider = next((fn for prefix, fn in PROVIDERS.items() if dataset_id.startswith(prefix)), None)
@@ -22,9 +29,11 @@ async def _lookup_dataset(dataset_id: str) -> Dataset:
         raise HTTPException(404, "Dataset not found at its provider.")
     return dataset
 
+
 @router.post("/task/understand")
 async def understand_task(payload: SearchRequest):
     return understand(payload.description)
+
 
 @router.post("/datasets/search", response_model=SearchResponse)
 @router.post("/datasets/recommend", response_model=SearchResponse)
@@ -32,17 +41,21 @@ async def recommend_datasets(payload: SearchRequest):
     requirements, results, providers = await search(payload)
     return SearchResponse(requirements=requirements, results=results, providers=providers)
 
+
 @router.post("/datasets/compare", response_model=CompareResponse)
 async def compare_datasets(payload: CompareRequest):
     return CompareResponse(datasets=compare(payload.datasets))
+
 
 @router.get("/datasets/{dataset_id:path}/download")
 async def download_dataset(dataset_id: str):
     return await download(await _lookup_dataset(dataset_id))
 
+
 @router.get("/datasets/{dataset_id:path}")
 async def get_dataset(dataset_id: str):
     return await _lookup_dataset(dataset_id)
+
 
 @router.post("/datasets/{dataset_id:path}/download")
 async def download_from_dataset(dataset_id: str, payload: Dataset):
