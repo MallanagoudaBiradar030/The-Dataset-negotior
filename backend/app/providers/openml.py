@@ -1,9 +1,12 @@
 import asyncio
+
 import httpx
+
 from app.config import PROVIDER_TIMEOUT
 from app.models.schemas import Dataset, DatasetSource
 
 BASE = "https://www.openml.org/api/v1/json"
+
 
 def _one(payload, key):
     value = (payload.get(key) or {}) if isinstance(payload, dict) else {}
@@ -11,8 +14,9 @@ def _one(payload, key):
         return value[0] if value else {}
     return value if isinstance(value, dict) else {}
 
+
 def _domain(name, description, tags):
-    text = " ".join([name, description or "", *tags]).lower()
+    text = " ".join([name, description or "", *tags]).casefold()
     for label, words in {
         "environment": ("air", "pollution", "climate", "environment", "weather"),
         "healthcare": ("health", "medical", "disease", "patient", "clinical"),
@@ -25,11 +29,24 @@ def _domain(name, description, tags):
     }.items():
         if any(word in text for word in words):
             return label
-    return next((tag for tag in tags if tag), "")
+    return ""
+
+
+def _target_type(value):
+    value = str(value or "").casefold()
+    if any(term in value for term in ("numeric", "integer", "real", "float", "double")):
+        return "numeric"
+    if any(term in value for term in ("nominal", "categorical", "string", "boolean")):
+        return "categorical"
+    return value
+
 
 async def search(query: str, limit: int) -> list[Dataset]:
     async with httpx.AsyncClient(timeout=PROVIDER_TIMEOUT, follow_redirects=True) as client:
-        response = await client.get(f"{BASE}/data/list", params={"search": query, "limit": limit, "status": "active"})
+        response = await client.get(
+            f"{BASE}/data/list",
+            params={"search": query, "limit": limit, "status": "active"},
+        )
         response.raise_for_status()
         payload = response.json()
         raw = _one(payload.get("data", {}), "dataset")
@@ -56,45 +73,53 @@ async def search(query: str, limit: int) -> list[Dataset]:
             raw_features = feature_data.get("feature") or []
             if isinstance(raw_features, dict):
                 raw_features = [raw_features]
-            usable = [f for f in raw_features if isinstance(f, dict)]
-            target_items = [f for f in usable if str(f.get("is_target", "false")).lower() == "true"]
-            input_items = [f for f in usable if str(f.get("is_target", "false")).lower() != "true"
-                           and str(f.get("is_ignore", "false")).lower() != "true"
-                           and str(f.get("is_row_identifier", "false")).lower() != "true"]
+            usable = [feature for feature in raw_features if isinstance(feature, dict)]
+            target_items = [
+                feature for feature in usable
+                if str(feature.get("is_target", "false")).casefold() == "true"
+            ]
+            input_items = [
+                feature for feature in usable
+                if str(feature.get("is_target", "false")).casefold() != "true"
+                and str(feature.get("is_ignore", "false")).casefold() != "true"
+                and str(feature.get("is_row_identifier", "false")).casefold() != "true"
+            ]
             target = target_items[0] if target_items else None
-            feature_names = [f.get("name") for f in input_items if f.get("name")]
+            feature_names = [feature.get("name") for feature in input_items if feature.get("name")]
             target_name = target.get("name") if target else detail_data.get("default_target_attribute")
-            target_type = (target or {}).get("data_type") or (target or {}).get("type")
-            target_type = str(target_type).lower() if target_type else ""
+            target_type = _target_type((target or {}).get("data_type") or (target or {}).get("type"))
             tags = detail_data.get("tag") or []
             if isinstance(tags, str):
                 tags = [tags]
-            name = detail_data.get("name") or item.get("name") or ""
+            tags = [str(tag) for tag in tags if tag]
+            name = detail_data.get("name") or item.get("name") or f"OpenML dataset {did}"
             description = detail_data.get("description") or ""
             license_name = detail_data.get("licence") or ""
-            rows = quality_data.get("NumberOfInstances") or item.get("NumberOfInstances")
-            num_features = quality_data.get("NumberOfFeatures") or item.get("NumberOfFeatures")
-            num_classes = quality_data.get("NumberOfClasses") or item.get("NumberOfClasses")
-            task = "classification" if str(num_classes or "").isdigit() and int(num_classes) > 1 else "regression"
-            domain = _domain(name, description, tags)
-            if not all([name, description, license_name, feature_names, target_name, target_type,
-                        rows, num_features, domain, task]):
-                return None
+            rows_value = quality_data.get("NumberOfInstances") or item.get("NumberOfInstances")
             try:
-                rows = int(rows)
+                rows = int(rows_value) if rows_value is not None else None
             except (ValueError, TypeError):
-                return None
-            if rows <= 0:
-                return None
+                rows = None
+            num_classes = quality_data.get("NumberOfClasses") or item.get("NumberOfClasses")
+            if str(num_classes or "").isdigit() and int(num_classes) > 1:
+                tasks = ["classification"]
+            elif target_type == "numeric":
+                tasks = ["regression"]
+            elif target_type == "categorical":
+                tasks = ["classification"]
+            else:
+                tasks = []
             return Dataset(
                 id=f"openml:{did}", name=name, source=DatasetSource.OPENML,
-                description=description, url=f"https://www.openml.org/d/{did}",
-                task_types=[task], domain=domain, features=feature_names,
-                target=str(target_name), target_type=target_type,
-                data_type="Tabular", license=license_name, rows=rows,
-                metadata={"openml_id": str(did), "num_features": num_features,
+                description=description or None, url=f"https://www.openml.org/d/{did}",
+                task_types=tasks, domain=_domain(name, description, tags) or None,
+                features=feature_names, target=str(target_name) if target_name else None,
+                target_type=target_type or None, data_type="Tabular",
+                license=license_name or None, rows=rows if rows and rows > 0 else None,
+                metadata={"openml_id": str(did), "num_features": quality_data.get("NumberOfFeatures"),
                           "num_classes": num_classes, "qualities": quality_data,
-                          "version": detail_data.get("version")},
+                          "version": detail_data.get("version"), "tags": tags},
             )
+
         datasets = await asyncio.gather(*(enrich(item) for item in items[:limit]))
     return [dataset for dataset in datasets if dataset is not None]
