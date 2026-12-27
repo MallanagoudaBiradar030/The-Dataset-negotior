@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import type { Dataset, Recommendation, SearchResponse, Source } from "./types";
 
 const API = import.meta.env.VITE_API_URL ?? "http://localhost:8765";
-const SOURCES: Source[] = ["Hugging Face", "Kaggle", "OpenML", "UCI"];
+const SOURCES: Source[] = ["Hugging Face", "OpenML", "UCI"];
 const SCORE_WEIGHTS: Record<string, number> = {
   task_relevance: 30,
   semantic_similarity: 25,
@@ -36,7 +36,7 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ description, sources: selectedSources, limit_per_source: 10 }),
       });
-      if (!response.ok) { const body = await response.json().catch(() => ({})); const detail = body.detail; throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail ?? `Dataset search failed (${response.status}).`)); }
+      if (!response.ok) throw new Error((await response.json()).detail ?? "Dataset search failed.");
       const data: SearchResponse = await response.json();
       setResults(data.results);
       setProviders(data.providers);
@@ -215,15 +215,15 @@ function DatasetCard({ item, checked, compareDisabled, onCompare, onDownload }: 
         })}
       </details>
       <div className="metadata">
-        <span>License <b>{dataset.license}</b></span>
-        <span>Rows <b>{dataset.rows.toLocaleString()}</b></span>
+        {dataset.license && <span>License <b>{dataset.license}</b></span>}
+        {dataset.rows !== null && <span>Rows <b>{dataset.rows.toLocaleString()}</b></span>}
+        {dataset.target && <span>Target <b>{dataset.target}</b></span>}
+        {dataset.features.length > 0 && <span>Features <b>{dataset.features.join(", ")}</b></span>}
       </div>
-
+      
       <div className="card-actions">
         <a className="secondary-button" href={dataset.url} target="_blank" rel="noreferrer">View dataset ↗</a>
-        {dataset.download_url
-          ? <button className="secondary-button" onClick={() => onDownload(dataset)}>Download</button>
-          : <span className="unavailable">Official page only</span>}
+        {dataset.download_url && <button className="secondary-button" onClick={() => onDownload(dataset)}>Download</button>}
         <label className="compare-check">
           <input type="checkbox" checked={checked} onChange={() => onCompare(dataset.id)} disabled={compareDisabled} />
           Compare
@@ -256,11 +256,11 @@ function Comparison({ recommendations }: { recommendations: Recommendation[] }) 
   const datasets = recommendations.map(({ dataset }) => dataset);
   const columns: [string, (dataset: Dataset) => string][] = [
     ["Source", (dataset) => dataset.source],
-    ["Description", (dataset) => dataset.description],
-    ["Task", (dataset) => dataset.task_types.join(", ")],
-    ["Rows", (dataset) => dataset.rows.toLocaleString()],
-    ["Features", (dataset) => dataset.features.join(", ")],
-    ["License", (dataset) => dataset.license],
+    ["Description", (dataset) => dataset.description ?? "—"],
+    ["Task", (dataset) => dataset.task_types.join(", ") || "—"],
+    ["Rows", (dataset) => dataset.rows === null ? "—" : dataset.rows.toLocaleString()],
+    ["Features", (dataset) => dataset.features.join(", ") || "—"],
+    ["License", (dataset) => dataset.license ?? "—"],
   ];
   return (
     <section className="comparison">

@@ -5,6 +5,8 @@ def filter_datasets(datasets: list[Dataset], filters: dict[str, list[str]], requ
     filtered = datasets
     for key, values in filters.items():
         normalized = {value.casefold() for value in values}
+        if not normalized:
+            continue
         if key == "source":
             filtered = [item for item in filtered if item.source.value.casefold() in normalized]
         elif key == "task":
@@ -16,8 +18,5 @@ def filter_datasets(datasets: list[Dataset], filters: dict[str, list[str]], requ
         elif key == "data_type":
             filtered = [item for item in filtered if (item.data_type or "").casefold() in normalized]
         elif key == "availability":
-            filtered = [
-                item for item in filtered
-                if ("download" if item.download_url or item.source.value == "Kaggle" else "view") in normalized
-            ]
+            filtered = [item for item in filtered if ("download" if item.download_url else "view") in normalized]
     return filtered

@@ -1,27 +1,37 @@
-from app.models.schemas import DatasetSource
+import asyncio
+
+from app.models.schemas import Dataset, DatasetSource, SearchRequest
 from app.services import dataset_search
 
 
-def test_registry_exposes_all_supported_sources():
+def test_registry_exposes_exactly_three_supported_sources():
     assert set(dataset_search.PROVIDERS) == {
         DatasetSource.HUGGINGFACE,
-        DatasetSource.KAGGLE,
         DatasetSource.OPENML,
         DatasetSource.UCI,
     }
 
 
-def test_metadata_gate_rejects_missing_target_and_rows():
-    from app.models.schemas import Dataset
+def test_partial_metadata_is_scored_instead_of_discarded(monkeypatch):
+    async def provider(query, limit):
+        return [Dataset(
+            id="hf:owner/partial", name="Partial metadata example",
+            source=DatasetSource.HUGGINGFACE,
+            description="Example dataset for regression",
+            url="https://huggingface.co/datasets/owner/partial",
+            task_types=["regression"],
+            features=["feature_a"],
+        )]
 
-    complete = Dataset(
-        id="openml:1", name="Example", source=DatasetSource.OPENML,
-        description="A fully described sample dataset", url="https://www.openml.org/d/1",
-        task_types=["classification"], domain="biology", features=["gene_a", "gene_b"],
-        target="class", target_type="nominal", data_type="Tabular",
-        license="CC0", rows=100,
+    monkeypatch.setattr(dataset_search, "PROVIDERS", {
+        DatasetSource.HUGGINGFACE: provider,
+    })
+    request = SearchRequest(
+        description="regression prediction using feature_a",
+        sources=[DatasetSource.HUGGINGFACE],
     )
-    assert dataset_search.has_complete_metadata(complete)
-    assert not dataset_search.has_complete_metadata(complete.model_copy(update={"target": None}))
-    assert not dataset_search.has_complete_metadata(complete.model_copy(update={"rows": None}))
-    assert not dataset_search.has_complete_metadata(complete.model_copy(update={"license": ""}))
+    _, results, statuses = asyncio.run(dataset_search.search(request))
+    assert statuses["Hugging Face"] == "ok (1 datasets)"
+    assert len(results) == 1
+    assert results[0].quality["score"] < 100
+    assert results[0].score >= 0
