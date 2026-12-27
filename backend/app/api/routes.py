@@ -5,12 +5,11 @@ from app.services.comparison import compare
 from app.services.dataset_search import search
 from app.services.download import download
 from app.services.task_understanding import understand
-from app.providers import huggingface, kaggle, openml, uci
+from app.providers import huggingface, openml, uci
 
 router = APIRouter(prefix="/api")
 PROVIDERS = {
     "hf:": huggingface.search,
-    "kaggle:": kaggle.search,
     "openml:": openml.search,
     "uci:": uci.search,
 }
@@ -21,7 +20,7 @@ async def _lookup_dataset(dataset_id: str) -> Dataset:
     if provider is None:
         raise HTTPException(404, "Dataset not found.")
     try:
-        results = await provider(dataset_id.split(":", 1)[1], 10)
+        results = await provider(dataset_id.split(":", 1)[1], 50)
     except Exception as exc:
         raise HTTPException(502, "The dataset provider could not be reached.") from exc
     dataset = next((item for item in results if item.id == dataset_id), None)
