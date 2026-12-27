@@ -1,7 +1,7 @@
 import asyncio
 
 from app.models.schemas import DatasetSource, SearchRequest
-from app.providers import huggingface, kaggle, uci
+from app.providers import data_gov, huggingface, kaggle, openml, uci, zenodo
 from app.services.filtering import filter_datasets
 from app.services.recommendation import rank
 from app.services.task_understanding import understand
@@ -10,6 +10,9 @@ PROVIDERS = {
     DatasetSource.HUGGINGFACE: huggingface.search,
     DatasetSource.KAGGLE: kaggle.search,
     DatasetSource.UCI: uci.search,
+    DatasetSource.OPENML: openml.search,
+    DatasetSource.DATA_GOV: data_gov.search,
+    DatasetSource.ZENODO: zenodo.search,
 }
 
 
