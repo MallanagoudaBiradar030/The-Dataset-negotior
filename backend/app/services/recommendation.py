@@ -1,175 +1,146 @@
-import math
 import re
 
-from app.config import KAGGLE_KEY, KAGGLE_USERNAME, MAX_DOWNLOAD_BYTES
-from app.models.schemas import (
-    Dataset,
-    DatasetRecommendation,
-    ScoreFactors,
-    TaskRequirements,
-    WeightedContributions,
-)
+from app.models.schemas import Dataset, DatasetRecommendation, ScoreFactors, TaskRequirements
 from app.services.compatibility import check
 from app.services.quality_analysis import analyze
-from app.services.semantic_similarity import similarity
 
+# Every factor is measured on a 0-100 scale; weights sum to 1.0.
 WEIGHTS = {
-    "task_relevance": 0.25,
-    "semantic_similarity": 0.20,
+    "task_relevance": 0.30,
+    "semantic_similarity": 0.25,
     "feature_compatibility": 0.20,
-    "metadata_quality": 0.15,
-    "domain_relevance": 0.10,
-    "usability": 0.10,
+    "domain_relevance": 0.15,
+    "metadata_completeness": 0.10,
 }
-
-TASK_ALIASES = {
-    "classification": {"classification", "classify", "text classification"},
-    "regression": {"regression", "predictive modeling", "numeric prediction"},
-    "clustering": {"clustering", "cluster analysis"},
-    "time series forecasting": {"forecasting", "time series", "time-series forecasting"},
-    "natural language processing": {"nlp", "text classification", "sentiment analysis"},
-    "computer vision": {"image classification", "object detection", "computer vision"},
-}
-DOMAIN_ALIASES = {
-    "housing": {"housing", "house", "property", "real estate"},
-    "healthcare": {"health", "medical", "clinical", "patient", "disease", "biology"},
-    "environment": {"environment", "air", "pollution", "climate", "weather"},
-    "agriculture": {"agriculture", "crop", "farm", "yield", "soil"},
-    "transportation": {"transportation", "traffic", "transport", "vehicle", "driving"},
-    "finance": {"finance", "financial", "stock", "credit"},
-    "retail": {"retail", "customer", "shopping", "sales"},
-    "news": {"news", "misinformation", "media"},
-}
-SUPPORTED_FORMATS = {
-    "arff", "csv", "json", "jsonl", "parquet", "tsv", "xlsx", "zip"
+SYNONYMS = {
+    "house": {"home", "housing", "property", "real"},
+    "price": {"cost", "value", "pricing"},
+    "image": {"photo", "picture", "visual"},
+    "text": {"language", "document", "sentence"},
+    "prediction": {"predict", "forecast", "estimate"},
+    "pollution": {"air", "airquality", "airpollution", "emissions", "pm25", "pm10"},
+    "air": {"pollution", "airquality", "airpollution", "pm25", "pm10"},
+    "quality": {"pollution", "airquality", "airpollution"},
+    "environment": {"climate", "pollution", "emissions", "airquality"},
 }
 
 
-def _task_score(dataset: Dataset, requirements: TaskRequirements) -> float:
+def _tokens(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def _semantic_score(dataset: Dataset, requirements: TaskRequirements) -> float:
+    dataset_text = " ".join(
+        [dataset.name, dataset.description or "", dataset.domain or "", dataset.data_type or "",
+         *dataset.task_types, *dataset.features, *dataset.metadata.get("tags", [])]
+    )
+    requested = _tokens(requirements.description)
+    # Ignore generic prompt words so they do not dilute the match score.
+    requested -= {"need", "want", "dataset", "data", "project", "using", "for", "the", "and", "with"}
+    expanded = requested | {
+        synonym for token in requested for synonym in SYNONYMS.get(token, set())
+    }
+    available = _tokens(dataset_text)
+    if not expanded:
+        return 50.0
+    return round(100 * len(expanded & available) / len(expanded), 1)
+
+
+def _task_score(compatibility: dict, requirements: TaskRequirements) -> float:
+    # An unspecified ML task is neutral, not a failed match.
     if requirements.task_type == "unknown":
         return 50.0
-    labels = " ".join(dataset.task_types).casefold().replace("-", " ")
-    if requirements.task_type in labels:
+    if compatibility["status"] == "verified":
         return 100.0
-    aliases = TASK_ALIASES.get(requirements.task_type, set())
-    if any(alias in labels for alias in aliases):
-        return 90.0
-    if dataset.target_status == "unsupervised" and requirements.task_type in {
-        "clustering", "recommendation systems"
-    }:
-        return 100.0
+    if compatibility["status"] == "inferred":
+        return 75.0
     return 0.0
 
 
-def _feature_score(dataset: Dataset, requirements: TaskRequirements) -> float:
-    requested = {name.casefold().strip() for name in requirements.features if name.strip()}
-    available = {name.casefold().strip() for name in dataset.features}
+def _feature_score(dataset: Dataset, requirements: TaskRequirements, compatibility: dict) -> float:
+    requested = {feature.casefold() for feature in requirements.features}
+    available = {feature.casefold() for feature in dataset.features}
     if requested:
-        return round(100 * len(requested & available) / len(requested), 2)
-    return round(min(100.0, 40 + 10 * math.log2(max(dataset.feature_count or 1, 1))), 2)
+        return 100 * len(requested & available) / len(requested)
+    if requirements.data_type:
+        if dataset.data_type and requirements.data_type.casefold() == dataset.data_type.casefold():
+            return 100.0
+        if requirements.data_type.casefold() in " ".join(
+            [dataset.name, dataset.description or "", *dataset.features]
+        ).casefold():
+            return 60.0
+        return 0.0
+    # No feature or format was requested. Give partial credit for documented features.
+    return 50.0 if dataset.features else 25.0
 
 
 def _domain_score(dataset: Dataset, requirements: TaskRequirements) -> float:
     if not requirements.domain:
         return 50.0
-    requested_terms = DOMAIN_ALIASES.get(
-        requirements.domain.casefold(), {requirements.domain.casefold()}
-    )
-    if dataset.domain:
-        normalized_domain = dataset.domain.casefold()
-        return 100.0 if any(term in normalized_domain for term in requested_terms) else 0.0
-    dataset_text = " ".join(
-        [dataset.name, dataset.description or "", *dataset.task_types]
+    searchable = " ".join(
+        [dataset.domain or "", dataset.name, dataset.description or "", *dataset.metadata.get("tags", [])]
     ).casefold()
-    if any(term in dataset_text for term in requested_terms):
-        return 100.0
-    return 0.0
-
-
-def _usability_score(dataset: Dataset) -> float:
-    extensions = {
-        extension.strip().casefold().lstrip(".")
-        for extension in (dataset.data_format or "").split(",")
+    domain_terms = {
+        "environment": ("environment", "pollution", "air quality", "air pollution", "climate", "emission"),
+        "housing": ("housing", "house", "property", "real estate"),
+        "healthcare": ("health", "medical", "clinical", "patient", "disease"),
+        "finance": ("finance", "financial", "stock", "credit"),
+        "transportation": ("traffic", "transport", "vehicle", "driving"),
+        "retail": ("retail", "customer", "shopping", "sales"),
     }
-    score = 45.0 if extensions & SUPPORTED_FORMATS else 20.0
-    if dataset.download_url:
-        score += 40
-    elif dataset.source.value == "Kaggle":
-        score += 25 if KAGGLE_USERNAME and KAGGLE_KEY else 5
-    else:
-        score += 10
-    if dataset.size_bytes and dataset.size_bytes > 2 * 1024**3:
-        score -= 15
-    if dataset.size_bytes and dataset.size_bytes > MAX_DOWNLOAD_BYTES:
-        score -= 10
-    if dataset.license and any(
-        term in dataset.license.casefold()
-        for term in ("non-commercial", "noncommercial", "research only", "no derivatives")
-    ):
-        score -= 15
-    if "gated" in dataset.metadata.get("tags", []):
-        score -= 35
-    return max(0.0, min(100.0, score))
-
-
-def _dataset_text(dataset: Dataset) -> str:
-    tags = dataset.metadata.get("tags", [])
-    return " ".join(
-        [
-            dataset.name,
-            dataset.description or "",
-            dataset.domain or "",
-            dataset.data_type or "",
-            *dataset.task_types,
-            *dataset.features,
-            *(str(tag) for tag in tags if isinstance(tag, str)),
-        ]
-    )
+    terms = domain_terms.get(requirements.domain, (requirements.domain,))
+    return 100.0 if any(term in searchable for term in terms) else 0.0
 
 
 def recommend(dataset: Dataset, requirements: TaskRequirements) -> DatasetRecommendation:
     compatibility = check(dataset, requirements)
     quality = analyze(dataset)
     factors = ScoreFactors(
-        task_relevance=_task_score(dataset, requirements),
-        semantic_similarity=similarity(requirements.description, _dataset_text(dataset)),
-        feature_compatibility=_feature_score(dataset, requirements),
-        metadata_quality=float(quality["score"]),
+        task_relevance=_task_score(compatibility, requirements),
+        semantic_similarity=_semantic_score(dataset, requirements),
+        feature_compatibility=_feature_score(dataset, requirements, compatibility),
         domain_relevance=_domain_score(dataset, requirements),
-        usability=_usability_score(dataset),
+        metadata_completeness=float(quality["score"]),
     )
-    contributions = WeightedContributions(
-        **{
-            key: getattr(factors, key) * weight
-            for key, weight in WEIGHTS.items()
-        }
+    contributions = {
+        key: getattr(factors, key) * weight
+        for key, weight in WEIGHTS.items()
+    }
+    score = round(sum(contributions.values()), 1)
+
+    dataset_text = " ".join(
+        [dataset.name, dataset.description or "", dataset.domain or "", dataset.data_type or "",
+         *dataset.task_types, *dataset.features, *dataset.metadata.get("tags", [])]
     )
-    score = round(sum(getattr(contributions, key) for key in WEIGHTS), 4)
-    matched = sorted(
-        {name.casefold() for name in requirements.features}
-        & {name.casefold() for name in dataset.features}
-    )
-    details = (
-        f"Verified task labels: {', '.join(dataset.task_types)}. "
-        f"Matched requested features: {', '.join(matched) if matched else 'none explicitly requested'}. "
-        f"Metadata quality: {quality['score']}/100. "
-        "Scores use provider metadata and do not assess dataset contents."
+    overlap = _tokens(requirements.description) & _tokens(dataset_text)
+    matched = ", ".join(sorted(overlap)[:5]) or "available repository metadata"
+    matched_requirements = []
+    if compatibility["task_match"] and requirements.task_type != "unknown":
+        matched_requirements.append(requirements.task_type)
+    if compatibility["data_match"] and requirements.data_type:
+        matched_requirements.append(f"{requirements.data_type} data")
+    feature_matches = {feature.casefold() for feature in requirements.features} & {
+        feature.casefold() for feature in dataset.features
+    }
+    if feature_matches:
+        matched_requirements.append("features " + ", ".join(sorted(feature_matches)))
+    satisfies = ", ".join(matched_requirements) or "the requested topic"
+    explanation = (
+        f"Weighted match for {satisfies}; related terms: {matched}. "
+        f"Task {factors.task_relevance:.0f}% × 30%, semantic {factors.semantic_similarity:.0f}% × 25%, "
+        f"features {factors.feature_compatibility:.0f}% × 20%, domain {factors.domain_relevance:.0f}% × 15%, "
+        f"metadata {factors.metadata_completeness:.0f}% × 10%. "
+        f"Compatibility is {compatibility['status']}; {quality['assessment'].lower()}. "
+        "Only repository metadata was assessed, not dataset contents."
     )
     return DatasetRecommendation(
-        dataset=dataset,
-        score=score,
-        factors=factors,
-        weighted_contributions=contributions,
-        compatibility=compatibility,
-        quality=quality,
-        explanation=details,
+        dataset=dataset, score=score, factors=factors, compatibility=compatibility,
+        quality=quality, explanation=explanation,
     )
 
 
-def rank(
-    datasets: list[Dataset], requirements: TaskRequirements
-) -> list[DatasetRecommendation]:
+def rank(datasets: list[Dataset], requirements: TaskRequirements) -> list[DatasetRecommendation]:
     return sorted(
         (recommend(dataset, requirements) for dataset in datasets),
-        key=lambda item: (-item.score, item.dataset.name.casefold()),
+        key=lambda item: (-item.score, item.dataset.name.lower()),
     )

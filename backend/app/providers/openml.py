@@ -1,184 +1,100 @@
 import asyncio
-from urllib.parse import quote
-
 import httpx
-
 from app.config import PROVIDER_TIMEOUT
 from app.models.schemas import Dataset, DatasetSource
-from app.providers.common import gather_provider_records, get_with_retries
 
-API_URL = "https://www.openml.org/api/v1/json"
-TASK_NAMES = {
-    "1": "classification",
-    "2": "regression",
-}
+BASE = "https://www.openml.org/api/v1/json"
 
-
-def _records(value) -> list[dict]:
-    if isinstance(value, dict):
-        return [value]
+def _one(payload, key):
+    value = (payload.get(key) or {}) if isinstance(payload, dict) else {}
     if isinstance(value, list):
-        return [item for item in value if isinstance(item, dict)]
-    return []
+        return value[0] if value else {}
+    return value if isinstance(value, dict) else {}
 
-
-def _feature_type(value: str | None) -> str | None:
-    if not value:
-        return None
-    normalized = value.casefold()
-    if any(term in normalized for term in ("nominal", "string", "categorical", "class")):
-        return "categorical"
-    if any(term in normalized for term in ("numeric", "real", "integer", "number")):
-        return "numeric"
-    return value
-
+def _domain(name, description, tags):
+    text = " ".join([name, description or "", *tags]).lower()
+    for label, words in {
+        "environment": ("air", "pollution", "climate", "environment", "weather"),
+        "healthcare": ("health", "medical", "disease", "patient", "clinical"),
+        "finance": ("finance", "bank", "credit", "stock", "financial"),
+        "housing": ("house", "housing", "real estate", "property"),
+        "transportation": ("traffic", "transport", "vehicle"),
+        "retail": ("retail", "sales", "customer"),
+        "education": ("student", "education", "school"),
+        "biology": ("biology", "gene", "protein", "species"),
+    }.items():
+        if any(word in text for word in words):
+            return label
+    return next((tag for tag in tags if tag), "")
 
 async def search(query: str, limit: int) -> list[Dataset]:
-    async with httpx.AsyncClient(
-        timeout=PROVIDER_TIMEOUT,
-        follow_redirects=True,
-        limits=httpx.Limits(max_connections=12, max_keepalive_connections=6),
-    ) as client:
-        response = await get_with_retries(
-            client,
-            f"{API_URL}/data/list/data_name/{quote(query, safe='')}/limit/{limit}",
-        )
+    async with httpx.AsyncClient(timeout=PROVIDER_TIMEOUT, follow_redirects=True) as client:
+        response = await client.get(f"{BASE}/data/list", params={"search": query, "limit": limit, "status": "active"})
         response.raise_for_status()
         payload = response.json()
-        if not isinstance(payload, dict):
-            raise RuntimeError("OpenML returned an unexpected dataset list.")
-        data = payload.get("data") or {}
-        items = _records(data.get("dataset") if isinstance(data, dict) else None)
+        raw = _one(payload.get("data", {}), "dataset")
+        items = raw if isinstance(raw, list) else ([raw] if raw else [])
 
-        async def enrich(item: dict) -> Dataset | None:
-            identifier = item.get("did") or item.get("id")
-            if not identifier:
+        async def enrich(item):
+            did = item.get("did")
+            if not did:
                 return None
             try:
-                details_response, features_response = (
-                    await asyncio.gather(
-                        get_with_retries(client, f"{API_URL}/data/{identifier}"),
-                        get_with_retries(client, f"{API_URL}/data/features/{identifier}"),
-                    )
+                detail, features_payload, qualities_payload = await asyncio.gather(
+                    client.get(f"{BASE}/data/{did}"),
+                    client.get(f"{BASE}/data/features/{did}"),
+                    client.get(f"{BASE}/data/qualities/{did}"),
                 )
-                for detail_response in (details_response, features_response):
-                    detail_response.raise_for_status()
-                detail_payload = details_response.json()
-                feature_payload = features_response.json()
+                for result in (detail, features_payload, qualities_payload):
+                    result.raise_for_status()
+                detail_data = _one(detail.json(), "data_set_description")
+                feature_data = _one(features_payload.json(), "data_features")
+                quality_data = _one(qualities_payload.json(), "data_qualities")
             except (httpx.HTTPError, ValueError):
                 return None
-            try:
-                qualities_response = await get_with_retries(
-                    client, f"{API_URL}/data/qualities/{identifier}"
-                )
-                qualities_response.raise_for_status()
-                quality_payload = qualities_response.json()
-            except (httpx.HTTPError, ValueError):
-                quality_payload = {}
-            try:
-                tasks_response = await get_with_retries(
-                    client,
-                    f"{API_URL}/task/list/data.id/{identifier}",
-                )
-                tasks_response.raise_for_status()
-                task_payload = tasks_response.json()
-            except (httpx.HTTPError, ValueError):
-                task_payload = {}
 
-            detail_data = detail_payload.get("data") if isinstance(detail_payload, dict) else {}
-            details = detail_data.get("data_set_description") if isinstance(detail_data, dict) else {}
-            details = details if isinstance(details, dict) else {}
-            feature_data = feature_payload.get("data_features") if isinstance(feature_payload, dict) else {}
-            feature_records = _records(feature_data.get("feature") if isinstance(feature_data, dict) else None)
-            feature_names = [
-                feature.get("name") for feature in feature_records
-                if isinstance(feature.get("name"), str) and feature.get("name")
-            ]
-            target_candidates = [
-                feature for feature in feature_records
-                if str(feature.get("is_target", "")).casefold() in {"true", "1"}
-            ]
-            target = details.get("default_target_attribute") or (
-                target_candidates[0].get("name") if len(target_candidates) == 1 else None
-            )
-            target_feature = next(
-                (feature for feature in feature_records if feature.get("name") == target),
-                {},
-            )
-            feature_names = [name for name in feature_names if name != target]
-
-            quality_data = quality_payload.get("data_qualities") if isinstance(quality_payload, dict) else {}
-            quality_records = _records(quality_data.get("quality")) if isinstance(quality_data, dict) else []
-            qualities = {
-                str(record.get("name")): record.get("value")
-                for record in quality_records if record.get("name") and record.get("value") is not None
-            }
-            tasks_data = task_payload.get("tasks") if isinstance(task_payload, dict) else {}
-            task_records = _records(tasks_data.get("task")) if isinstance(tasks_data, dict) else []
-            task_types = []
-            for record in task_records:
-                type_id = str(record.get("task_type_id") or "")
-                task_name = record.get("task_type")
-                label = TASK_NAMES.get(type_id) or (str(task_name).casefold() if task_name else None)
-                if label and label not in task_types:
-                    task_types.append(label)
-            target_type = _feature_type(
-                target_feature.get("data_type") or target_feature.get("type")
-            )
-            if not task_types and target:
-                if target_type == "categorical":
-                    task_types.append("classification")
-                elif target_type == "numeric":
-                    task_types.append("regression")
-            target_status = (
-                "supervised" if target else
-                "unsupervised" if any("cluster" in task.casefold() for task in task_types)
-                else None
-            )
-            format_name = item.get("format") or details.get("format")
-            file_id = details.get("file_id")
-            rows = item.get("NumberOfInstances") or qualities.get("NumberOfInstances")
-            try:
-                rows = int(rows) if rows is not None else None
-            except (TypeError, ValueError):
+            raw_features = feature_data.get("feature") or []
+            if isinstance(raw_features, dict):
+                raw_features = [raw_features]
+            usable = [f for f in raw_features if isinstance(f, dict)]
+            target_items = [f for f in usable if str(f.get("is_target", "false")).lower() == "true"]
+            input_items = [f for f in usable if str(f.get("is_target", "false")).lower() != "true"
+                           and str(f.get("is_ignore", "false")).lower() != "true"
+                           and str(f.get("is_row_identifier", "false")).lower() != "true"]
+            target = target_items[0] if target_items else None
+            feature_names = [f.get("name") for f in input_items if f.get("name")]
+            target_name = target.get("name") if target else detail_data.get("default_target_attribute")
+            target_type = (target or {}).get("data_type") or (target or {}).get("type")
+            target_type = str(target_type).lower() if target_type else ""
+            tags = detail_data.get("tag") or []
+            if isinstance(tags, str):
+                tags = [tags]
+            name = detail_data.get("name") or item.get("name") or ""
+            description = detail_data.get("description") or ""
+            license_name = detail_data.get("licence") or ""
+            rows = quality_data.get("NumberOfInstances") or item.get("NumberOfInstances")
+            num_features = quality_data.get("NumberOfFeatures") or item.get("NumberOfFeatures")
+            num_classes = quality_data.get("NumberOfClasses") or item.get("NumberOfClasses")
+            task = "classification" if str(num_classes or "").isdigit() and int(num_classes) > 1 else "regression"
+            domain = _domain(name, description, tags)
+            if not all([name, description, license_name, feature_names, target_name, target_type,
+                        rows, num_features, domain, task]):
                 return None
             try:
-                size = int(details.get("original_data_bytes")) if details.get("original_data_bytes") else None
-            except (TypeError, ValueError):
-                size = None
-            page_url = details.get("url") or f"https://www.openml.org/d/{identifier}"
+                rows = int(rows)
+            except (ValueError, TypeError):
+                return None
+            if rows <= 0:
+                return None
             return Dataset(
-                id=f"openml:{identifier}",
-                name=str(details.get("name") or item.get("name") or ""),
-                source=DatasetSource.OPENML,
-                description=details.get("description"),
-                url=str(page_url),
-                task_types=task_types,
-                domain=details.get("subject"),
-                features=feature_names,
-                feature_count=len(feature_names) or None,
-                target=str(target) if target else None,
-                target_type=target_type,
-                target_status=target_status,
-                data_type="Tabular",
-                data_format=str(format_name) if format_name else None,
-                license=details.get("licence") or details.get("license"),
-                size_bytes=size,
-                rows=rows,
-                last_updated=details.get("upload_date") or item.get("upload_date"),
-                download_url=(
-                    f"https://www.openml.org/data/v1/download/{file_id}"
-                    if file_id else None
-                ),
-                metadata={
-                    "openml_id": str(identifier),
-                    "qualities": qualities,
-                    "feature_schema_verified": bool(feature_names),
-                    "unsupervised_verified": target_status == "unsupervised",
-                },
+                id=f"openml:{did}", name=name, source=DatasetSource.OPENML,
+                description=description, url=f"https://www.openml.org/d/{did}",
+                task_types=[task], domain=domain, features=feature_names,
+                target=str(target_name), target_type=target_type,
+                data_type="Tabular", license=license_name, rows=rows,
+                metadata={"openml_id": str(did), "num_features": num_features,
+                          "num_classes": num_classes, "qualities": quality_data,
+                          "version": detail_data.get("version")},
             )
-
-        return await gather_provider_records(
-            (enrich(item) for item in items),
-            "OpenML",
-        )
+        datasets = await asyncio.gather(*(enrich(item) for item in items[:limit]))
+    return [dataset for dataset in datasets if dataset is not None]
