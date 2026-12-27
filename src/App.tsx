@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import type { Dataset, Recommendation, SearchResponse, Source } from "./types";
 
 const API = import.meta.env.VITE_API_URL ?? "http://localhost:8765";
-const SOURCES: Source[] = ["Hugging Face", "Kaggle", "UCI"];
+const SOURCES: Source[] = ["Hugging Face", "Kaggle", "UCI", "OpenML", "Data.gov", "Zenodo"];
 const SCORE_WEIGHTS: Record<string, number> = {
   task_relevance: 30,
   semantic_similarity: 25,
