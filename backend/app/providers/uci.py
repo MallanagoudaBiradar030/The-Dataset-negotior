@@ -55,6 +55,11 @@ async def search(query: str, limit: int) -> list[Dataset]:
             tasks = metadata.get("tasks") or []
             if isinstance(tasks, str):
                 tasks = [tasks]
+            characteristics = metadata.get("characteristics")
+            if isinstance(characteristics, list):
+                characteristics = ", ".join(str(value) for value in characteristics if value)
+            elif characteristics is not None and not isinstance(characteristics, str):
+                characteristics = str(characteristics)
 
             return Dataset(
                 id=f"uci:{identifier}",
@@ -67,7 +72,7 @@ async def search(query: str, limit: int) -> list[Dataset]:
                 features=features,
                 target=target,
                 target_type=target_type,
-                data_type=metadata.get("characteristics"),
+                data_type=characteristics,
                 license=metadata.get("license"),
                 rows=metadata.get("num_instances"),
                 download_url=metadata.get("data_url"),
