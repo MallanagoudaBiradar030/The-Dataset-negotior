@@ -17,6 +17,7 @@ DOMAINS = {
     "finance": ["finance", "financial", "stock", "credit"],
     "transportation": ["traffic", "transport", "vehicle", "driving"],
     "retail": ["retail", "customer", "shopping", "sales"],
+    "environment": ["air pollution", "air quality", "pollution", "climate", "environment", "emissions"],
 }
 STOP_WORDS = {
     "a", "an", "and", "for", "i", "in", "is", "it", "need", "of", "on",
