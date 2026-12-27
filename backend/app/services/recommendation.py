@@ -61,7 +61,7 @@ def _feature_score(dataset: Dataset, requirements: TaskRequirements, compatibili
     requested = {feature.casefold() for feature in requirements.features}
     available = {feature.casefold() for feature in dataset.features}
     if requested:
-        return round(100 * len(requested & available) / len(requested), 1)
+        return 100 * len(requested & available) / len(requested)
     if requirements.data_type:
         if dataset.data_type and requirements.data_type.casefold() == dataset.data_type.casefold():
             return 100.0
