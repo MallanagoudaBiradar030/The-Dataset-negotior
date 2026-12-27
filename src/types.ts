@@ -1,4 +1,4 @@
-export type Source = "Hugging Face" | "Kaggle" | "UCI";
+export type Source = "Hugging Face" | "Kaggle" | "UCI" | "OpenML" | "Data.gov" | "Zenodo";
 
 export interface Dataset {
   id: string;
