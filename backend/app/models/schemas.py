@@ -6,9 +6,8 @@ from pydantic import BaseModel, Field
 
 class DatasetSource(StrEnum):
     HUGGINGFACE = "Hugging Face"
-    KAGGLE = "Kaggle"
-    OPENML = "OpenML"
     UCI = "UCI"
+    OPENML = "OpenML"
 
 
 class TaskRequirements(BaseModel):
@@ -44,7 +43,9 @@ class Dataset(BaseModel):
 
 class SearchRequest(BaseModel):
     description: str = Field(min_length=3, max_length=2000)
-    sources: list[DatasetSource] = Field(default_factory=lambda: list(DatasetSource))
+    sources: list[DatasetSource] = Field(
+        default_factory=lambda: [DatasetSource.HUGGINGFACE, DatasetSource.OPENML, DatasetSource.UCI]
+    )
     limit_per_source: int = Field(default=10, ge=1, le=50)
     filters: dict[str, list[str]] = Field(default_factory=dict)
 
