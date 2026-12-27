@@ -1,17 +1,10 @@
 from enum import StrEnum
 from typing import Any
-
 from pydantic import BaseModel, Field
 
-
 class DatasetSource(StrEnum):
-    HUGGINGFACE = "Hugging Face"
-    KAGGLE = "Kaggle"
     UCI = "UCI"
     OPENML = "OpenML"
-    DATA_GOV = "Data.gov"
-    ZENODO = "Zenodo"
-
 
 class TaskRequirements(BaseModel):
     description: str
@@ -22,27 +15,25 @@ class TaskRequirements(BaseModel):
     data_type: str | None = None
     keywords: list[str] = Field(default_factory=list)
 
-
 class Dataset(BaseModel):
     id: str
     name: str
     source: DatasetSource
-    description: str | None = None
+    description: str
     url: str
-    task_types: list[str] = Field(default_factory=list)
-    domain: str | None = None
-    features: list[str] = Field(default_factory=list)
-    target: str | None = None
-    target_type: str | None = None
-    data_type: str | None = None
-    license: str | None = None
+    task_types: list[str] = Field(min_length=1)
+    domain: str
+    features: list[str] = Field(min_length=1)
+    target: str
+    target_type: str
+    data_type: str
+    license: str
     size_bytes: int | None = None
-    rows: int | None = None
+    rows: int = Field(gt=0)
     downloads: int | None = None
     last_updated: str | None = None
     download_url: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
-
 
 class SearchRequest(BaseModel):
     description: str = Field(min_length=3, max_length=2000)
@@ -50,14 +41,12 @@ class SearchRequest(BaseModel):
     limit_per_source: int = Field(default=10, ge=1, le=50)
     filters: dict[str, list[str]] = Field(default_factory=dict)
 
-
 class ScoreFactors(BaseModel):
     task_relevance: float
     semantic_similarity: float
     feature_compatibility: float
     domain_relevance: float
     metadata_completeness: float
-
 
 class DatasetRecommendation(BaseModel):
     dataset: Dataset
@@ -67,16 +56,13 @@ class DatasetRecommendation(BaseModel):
     quality: dict[str, Any]
     explanation: str
 
-
 class SearchResponse(BaseModel):
     requirements: TaskRequirements
     results: list[DatasetRecommendation]
     providers: dict[str, str]
 
-
 class CompareRequest(BaseModel):
     datasets: list[Dataset] = Field(min_length=1, max_length=5)
-
 
 class CompareResponse(BaseModel):
     datasets: list[dict[str, Any]]
