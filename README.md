@@ -28,11 +28,11 @@ cp .env.example .env
 npm install
 ```
 
-Set `KAGGLE_USERNAME` and `KAGGLE_KEY` in `.env` to enable Kaggle search and downloads. Hugging Face and UCI search are public. `FRONTEND_ORIGIN` controls the permitted browser origin. Set frontend API origin with `VITE_API_URL` if the backend is not at `http://localhost:8000`.
+Set `KAGGLE_USERNAME` and `KAGGLE_KEY` in `.env` to enable Kaggle search and downloads. Hugging Face and UCI search are public. `FRONTEND_ORIGIN` controls the permitted browser origin. `VITE_API_URL` sets the frontend API origin; the default in this project is `http://localhost:8765`.
 
 ## Run manually
 
-Start the backend from the repository root with `uvicorn app.main:app --app-dir backend --reload`. In another terminal, run `npm run dev`. The API schema is available at `/docs` while the backend is running.
+Start the backend from the repository root with `uvicorn app.main:app --app-dir backend --reload --port 8765`. In another terminal, run `npm run dev`. The API schema is available at `/docs` while the backend is running.
 
 ## API
 
